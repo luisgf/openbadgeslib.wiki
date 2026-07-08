@@ -40,9 +40,12 @@ The badge class / achievement definition.
 | `achievement_type` | no | OB 3.0 `achievementType` (e.g. `'Badge'`, `'Certificate'`, `'Competency'`). |
 | `credits_available` | no | Academic credit (`creditsAvailable`, a float). |
 | `alignments` | no | List of `Alignment` — competency-framework mappings; serialised under `alignment`. Defaults to `[]`. |
+| `result_descriptions` | no | List of `ResultDescription` — the possible results this achievement can convey; serialised under `resultDescription`. Defaults to `[]`. |
 | `endorsement_jwts` | no | List of compact `endorsementJwt` strings (see Endorsements). |
 
 An **`Alignment`** (`from openbadgeslib.ob3 import Alignment`) aligns the achievement to a framework node: required `target_name`, `target_url`; optional `target_framework`, `target_code`, `target_description`. This is what an LMS reads to map a badge to a competency.
+
+A **`ResultDescription`** (`from openbadgeslib.ob3 import ResultDescription`) declares a result the achievement can convey: required `id`, `name`, `result_type` (a `ResultType` such as `'LetterGrade'`, `'Percent'`, `'Status'`, or an `ext:` value); optional `allowed_values`, `required_value`, `required_level`, `value_min`, `value_max`, `alignments`. A `Result` on the credential subject links back to it by `id`.
 
 ### `OpenBadgeCredential`
 
@@ -59,6 +62,11 @@ The credential itself. Several fields are auto-filled in `__post_init__`:
 | `expiration_date` | no | Sets `validUntil` / JWT `exp` when present. |
 | `evidence_url` | no | Convenience for a single-URL `Evidence`. |
 | `evidence` | no | List of `Evidence` (id, narrative, name, description, genre, audience) — the full OB 3.0 `evidence` array. When set it wins over `evidence_url`; parsing populates both. Defaults to `[]`. |
+| `credits_earned` | no | Academic credit the subject earned (`creditsEarned`, a float); pairs with `achievement.credits_available`. |
+| `identifiers` | no | List of `IdentityObject` — hashed/plaintext `credentialSubject.identifier`, an alternative or supplement to `recipient_id`. A credential must carry at least one of `recipient_id` or `identifiers`. Defaults to `[]`. |
+| `results` | no | List of `Result` — measured outcomes for the subject, each optionally linking to an achievement `ResultDescription`. Defaults to `[]`. |
+
+An **`IdentityObject`** (`from openbadgeslib.ob3 import IdentityObject`) is a subject identity: required `identity_hash`, `identity_type` (an `IdentifierType` such as `'emailAddress'`, or an `ext:` value) and `hashed` (bool); optional `salt`. A **`Result`** (`from openbadgeslib.ob3 import Result`) records a measured outcome: optional `value`, `status` (a `ResultStatus` such as `'Completed'`), `achieved_level`, `result_description` (the `id` of the linked `ResultDescription`) and `alignments`.
 
 Useful serialisation methods:
 
@@ -81,6 +89,38 @@ OB3Signer(privkey_pem, algorithm='RS256')
 | `sign_into_png(credential, png_bytes)` | `bytes` | JWT-VC baked into an `iTXt` chunk keyed `openbadgecredential`. |
 
 The baking format matches OB 2.0, so existing badge viewers can extract the token regardless of version. See [[Signing and Verification]] for the shared baking concepts and [[Keys and Errors]] for generating compatible keys.
+
+## Issuing from a config file — `openbadgeslib.issue`
+
+`OB3Signer` signs a credential you built yourself. To go straight from a config section to a signed badge — the orchestration `openbadges-signer` performs — call the library API instead of copying the CLI:
+
+```python
+from openbadgeslib import issue_from_conf          # or: from openbadgeslib.issue import issue_from_conf
+from openbadgeslib.confparser import read_config_or_exit
+
+conf = read_config_or_exit('config.ini')
+result = issue_from_conf(conf, 'badge_1', 'learner@example.com', ob_version='3')
+
+with open(result.badge_filename, 'wb') as f:       # writing the badge is your call
+    f.write(result.badge_bytes)
+print(result.jti, result.proof_format, result.status_index)
+```
+
+`issue_from_conf(conf, badge, recipient, ob_version='3', *, evidence=None, expires=None, hosted=False, proof_format=None)` builds the credential from the `[badge]` section, allocates a status-list index for a revocable badge (persisting the registry **before** signing, so a delivered badge is always revocable), applies the Data Integrity `verificationMethod` policy, signs, and returns a `SignResult`. It performs **no** user-facing I/O — no prints, no `sys.exit`, no file write:
+
+| `SignResult` field | Notes |
+| --- | --- |
+| `ob_version` | `'2'` or `'3'`. |
+| `badge_bytes` | The signed badge image — **you** write it. |
+| `badge_filename` | Suggested basename `<badge>_<recipient>.<ext>`. |
+| `jti` / `status_index` / `proof_format` | OB3 credential id, status-list index (or `None`), `'vc-jwt'`/`'ldp'`. |
+| `credential` / `assertion` | The issued OB3 `OpenBadgeCredential` / OB2 `Assertion`. |
+| `assertion_id` / `hosted_json` | OB2 HostedBadge URL + the assertion JSON to publish. |
+| `notices` | Informational hints (e.g. the self-asserted did:key warning for a non-DID LDP issuer). |
+
+A bad config or a policy violation — an OB2 signed badge without `crypto_key`, an `ldp` proof on a non-Ed25519 key, a did:key issuer that is not the signing key — raises `IssuanceError` (no `sys.exit`, so a caller handles it). OpenBadges 1.0 issuance is CLI-only (it is a legacy version).
+
+To issue to **many recipients at once**, call `issue_batch_from_conf(conf, badge, recipients, ob_version='3', ...)`. It returns one `BatchResult` per recipient (each carrying a `SignResult` or an `error`), and for a revocable OB3 badge allocates every status-list index in a **single registry transaction** (load once, save once) — the piece that makes thousands-scale issuance practical. A per-recipient signing failure is captured, not raised, so it never aborts the rest; a config-level problem (or a status list without room for the whole batch) raises `IssuanceError` and nothing is issued. This is what `openbadges-signer`'s batch mode (several `-r` / `--recipients-file`) is built on.
 
 ## Verifying — `OB3Verifier`
 
