@@ -36,15 +36,15 @@ Generates a PEM key pair (private signing key + public verification key) for a b
 ### Synopsis
 
 ```sh
-openbadges-keygenerator -g BADGE [-c FILE] [-V {1,2,3}] [-d]
+openbadges-keygenerator -g BADGE [-c FILE] [--json] [-d]
 ```
 
 | Short | Long | Meaning | Default |
 |-------|------|---------|---------|
 | `-c` | `--config` | Config file to use | `config.ini` |
 | `-g` | `--genkey BADGE` | Generate a key pair for section `[badge_<BADGE>]` (the suffix after `badge_`) | none (prints help) |
-| `-V` | `--ob-version {1,2,3}` | OB spec version; key material is identical for all | `3` |
 | `-d` | `--debug` | Show debug messages at runtime | off |
+| — | `--json` | Emit a machine-readable JSON result (`{key_type, private_key, public_key}`) instead of the human log lines. See [Machine-readable output](#machine-readable-output-and-exit-codes) | off |
 | `-v` | `--version` | Print version and exit | — |
 
 The command refuses to overwrite: if either key file already exists it prints `[!] Key file is present at <path>` and exits with status 1.
@@ -53,16 +53,12 @@ The command refuses to overwrite: if either key file already exists it prints `[
 
 ```sh
 $ openbadges-keygenerator -c ./config/config.ini -g 1
-INFO - Generating OpenBadges 3 RSA key pair for issuer 'OpenBadge issuer'
+INFO - Generating a RSA key pair for issuer 'OpenBadge issuer'
 INFO - Private key saved at: ./config/keys/sign_rsa_key_1.pem
 INFO - Public key saved at:  ./config/keys/verify_rsa_key_1.pem
 ```
 
-Key material is identical for every version, so `-V` changes only the version shown in the log line; `-V 1` / `-V 2` produce the same keys:
-
-```sh
-$ openbadges-keygenerator -c ./config/config.ini -g 1 -V 2
-```
+The key algorithm comes from the badge's `key_type` field, not from a flag, so key material does not depend on the OpenBadges version.
 
 ## openbadges-signer
 
@@ -73,7 +69,7 @@ You **must** choose exactly one of `-e / --evidence` or `-E / --no-evidence`. Su
 ### Synopsis
 
 ```sh
-openbadges-signer -b BADGE -r RECEPTOR (-e URL | -E) [-c FILE] [-o DIR] [-M] [-H] [-x DAYS] [-V {1,2,3}] [-P {vc-jwt,ldp}] [-d]
+openbadges-signer -b BADGE -r RECEPTOR (-e URL | -E) [-c FILE] [-o DIR] [-M] [-H] [-x DAYS] [-V {1,2,3}] [-P {vc-jwt,ldp}] [--json] [-d]
 ```
 
 | Short | Long | Meaning | Default |
@@ -90,6 +86,7 @@ openbadges-signer -b BADGE -r RECEPTOR (-e URL | -E) [-c FILE] [-o DIR] [-M] [-H
 | `-V` | `--ob-version {1,2,3}` | `1` = legacy JWS (OB 1.0), `2` = strict OB 2.0 JWS, `3` = JWT-VC | `3` |
 | `-P` | `--proof-format {vc-jwt,ldp}` | OB 3.0 only (`-V 3`): `vc-jwt` = compact JWT-VC, `ldp` = embedded W3C Data Integrity proof (`eddsa-rdfc-2022`; needs an Ed25519 key and the `[ldp]` extra). Overrides the badge's `proof_format` config key | `vc-jwt` |
 | `-d` | `--debug` | Show debug messages at runtime | off |
+| — | `--json` | Emit a machine-readable JSON result (`{ob_version, badge_file, jti, status_index, proof_format}`) instead of the human output. See [Machine-readable output](#machine-readable-output-and-exit-codes) | off |
 | `-v` | `--version` | Print version and exit | — |
 
 `-M / --mail-badge` requires an `[smtp]` section in `config.ini` (server, port, `use_ssl`, `mail_from`, optional `username`/`password`) and a `mail` entry in the badge section pointing to a text file (first line = subject, rest = body). See [[Configuration]].
@@ -208,22 +205,28 @@ The output directory is created with a `0o077` umask.
 
 ```sh
 openbadges-publish -o DIR [-c FILE] [-V {1,2,3}]
-openbadges-publish -o DIR -V 3 [--revoke ID | --suspend ID | --unsuspend ID] [--reason TEXT] [-b BADGE]
+openbadges-publish -o DIR -V 3 [--revoke ID | --suspend ID | --unsuspend ID] [--reason TEXT] [-b BADGE] [--json]
+openbadges-publish -V 3 (--list | --status ID) [-c FILE] [-b BADGE] [--json]
 ```
 
 | Short | Long | Meaning | Default |
 |-------|------|---------|---------|
 | `-c` | `--config` | Config file to use | `config.ini` |
-| `-o` | `--output` | Output directory for the public files (**required**) | required |
+| `-o` | `--output` | Output directory for the public files (required to publish; **not** needed for `--list`/`--status`) | required to publish |
 | `-V` | `--ob-version {1,2,3}` | `1`/`2` write hosted metadata (OB 2.0 adds `key.json`); `3` writes `did.json` + status lists | `3` |
 | — | `--revoke ID` | OB3 only: permanently revoke a credential. `ID` is its jti (`urn:uuid:...`, printed and logged by the signer) or the recipient email | — |
 | — | `--suspend ID` | OB3 only: suspend a credential (reversible) | — |
 | — | `--unsuspend ID` | OB3 only: lift a suspension | — |
+| — | `--list` | OB3 only: tabulate issued credentials — jti, recipient, issue date, state (read-only) | — |
+| — | `--status ID` | OB3 only: full status record of a credential by jti or recipient email, revocation/suspension reason included (read-only) | — |
 | — | `--reason TEXT` | Free-text reason recorded with `--revoke`/`--suspend` | — |
-| `-b` | `--badge NAME` | Scope the `ID` lookup to one badge's registry | all badges |
+| — | `--json` | OB3 only: emit a machine-readable JSON result instead of the human output — `{did, files_written, status_operation, skipped}` when publishing, the queried records for `--list`/`--status`. See [Machine-readable output](#machine-readable-output-and-exit-codes) | off |
+| `-b` | `--badge NAME` | Scope the lookup/listing to one badge's registry | all badges |
 | `-v` | `--version` | Print version and exit | — |
 
-`--revoke`, `--suspend` and `--unsuspend` are mutually exclusive and update the badge's status registry **before** regenerating the lists. A recipient email that matches several issued credentials is rejected with the candidate jtis — re-run with the jti. Revocation is permanent (there is no `--unrevoke`); suspension of a revoked credential is likewise rejected.
+`--revoke`, `--suspend`, `--unsuspend`, `--list` and `--status` are mutually exclusive. The three state changes update the badge's status registry **before** regenerating the lists; a recipient email that matches several issued credentials is rejected with the candidate jtis — re-run with the jti. Revocation is permanent (there is no `--unrevoke`); suspension of a revoked credential is likewise rejected.
+
+`--list` and `--status` are read-only audits of the private status registries: they need **no** output directory and never touch the published files. `--list` prints one row per issued credential (state is `active`, `REVOKED` or `SUSPENDED`); `--status <jti|email>` prints the full record, including the revocation or suspension date and reason. Together with issue and revoke they close the credential lifecycle from the CLI: issue → revoke → **audit**.
 
 ### Example (OB2)
 
@@ -246,3 +249,56 @@ $ openbadges-publish -c ./config/config.ini -o ./public --revoke urn:uuid:7586fd
 ...
 [!] Re-upload ./public so the change takes effect
 ```
+
+### Example (OB3 audit — no output directory)
+
+```sh
+$ openbadges-publish -c ./config/config.ini -V 3 --list
+
+# badge_1 — 2 credentials
+JTI                                            RECIPIENT                 ISSUED                STATE
+urn:uuid:388b309b-...                          mailto:alice@example.com  2026-07-08T05:26:11Z  active
+urn:uuid:83e1c0de-...                          mailto:bob@example.com    2026-07-08T05:26:11Z  REVOKED
+
+2 credentials total across 1 badge
+
+$ openbadges-publish -c ./config/config.ini -V 3 --status bob@example.com
+badge:      badge_1
+jti:        urn:uuid:83e1c0de-...
+index:      53936
+recipient:  mailto:bob@example.com
+issued:     2026-07-08T05:26:11Z
+state:      REVOKED
+revoked:    2026-07-08T05:26:12Z  (reason: issued in error)
+```
+
+`--status` exits non-zero when the credential is not found, so it composes in scripts.
+
+## Machine-readable output and exit codes
+
+Every CLI accepts `--json` for scripting: it prints exactly **one JSON object** to stdout and nothing else (human `[+]`/`[!]` lines and logs are suppressed or go to stderr), so automation can parse the result without scraping text.
+
+Success payloads:
+
+| Command | `--json` object |
+|---------|-----------------|
+| `openbadges-keygenerator` | `{key_type, private_key, public_key}` |
+| `openbadges-signer` | `{ob_version, badge_file, jti, status_index, proof_format}` (`jti`/`status_index`/`proof_format` are OB3; `null` where not applicable) |
+| `openbadges-publish -V 3` | `{did, files_written, status_operation, skipped}` |
+| `openbadges-publish -V 3 --list` | `{badges: [{badge, credentials: [...]}], total}` |
+| `openbadges-publish -V 3 --status` | `{matches: [...]}` |
+| `openbadges-verifier` | the verification result (`valid`, `trusted`, `issuer`, `achievement`, …) |
+
+On error the object is `{"error": "<message>"}`.
+
+Exit-code contract (shared across the `--json` paths):
+
+| Code | Meaning |
+|------|---------|
+| `0` | success |
+| `2` | partial success — verifier: valid signature but the issuer is untrusted; publish: some badges were skipped |
+| `1` | any error |
+
+`openbadges-publish -V 3 --json` is defined for OpenBadges 3.0 only (the OB1/OB2 hosted-metadata paths have no JSON contract); combining `--json` with `-V 1`/`-V 2` is rejected.
+
+> Note: without `--json`, the human-mode exit codes are **not** part of this contract and are inconsistent across versions for historical reasons (e.g. an invalid OB1/OB2 badge exits `0`, an OB3 one exits non-zero). Unifying them is a breaking change reserved for the 4.0.0 release. Gate automation on `--json`.
