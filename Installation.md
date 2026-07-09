@@ -2,7 +2,7 @@ This page covers installing **openbadgeslib** with pip or conda, including a dev
 
 ## Requirements
 
-* **Python >= 3.10** (tested in CI on 3.10, 3.11, 3.12 and 3.13)
+* **Python >= 3.10** (tested in CI on 3.10, 3.11, 3.12, 3.13 and 3.14)
 * A web server (Apache, Nginx, or IIS) and a valid TLS certificate if you intend to publish badge metadata online
 
 ### Runtime dependencies
@@ -61,6 +61,17 @@ self-contained (pulls its own JSON-LD processor), so it works with or without
 `[ldp]`; **issuing** `ecdsa-sd-2023` is out of scope. Without the extra,
 verifying such a credential fails closed with an install hint.
 
+```sh
+pip install "openbadgeslib[eudi]"
+```
+
+The `[eudi]` extra adds the **SD-JWT VC / EUDI** track, delegating the crypto to
+[`openvc-core`](https://pypi.org/project/openvc-core/). It enables issuing and
+verifying Open Badges as IETF SD-JWT VCs — the format the EU Digital Identity
+Wallet converges on — including eIDAS X.509 / EU Trusted List issuer trust for
+received badges. Without it, the SD-JWT VC helpers report the missing extra with
+an install hint.
+
 ## Development install
 
 Clone the repository and install in editable mode together with the test and lint dependencies:
@@ -71,7 +82,7 @@ cd openbadgeslib
 pip install -e ".[dev]"
 ```
 
-The `[dev]` extra installs `pytest>=8.0`, `pytest-cov>=5.0`, `flake8>=7.0`, `mypy>=1.8`, `pdoc>=14`, and `gitlint>=0.19`.
+The `[dev]` extra installs `pytest>=8.0`, `pytest-cov>=5.0`, `flake8>=7.0`, `mypy>=1.8`, `pdoc>=14`, `gitlint>=0.19`, and `jsonschema[format-nongpl]>=4.20` (offline OB3 JSON-Schema conformance).
 
 ## Install with conda
 
