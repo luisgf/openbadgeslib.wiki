@@ -353,6 +353,29 @@ token = issue_badge_sd_jwt(credential, privkey_pem=priv_pem, vct=vct,
 
 The `vct#integrity` claim (a W3C SRI hash over the served bytes) pins the metadata, so a wallet fails closed on any tampering. `badge_type_metadata` / `type_metadata_document_bytes` / `type_metadata_integrity` are pure-Python (no `[eudi]` extra). For issuers who publish a did:web, `openbadges-publish -V 3` **emits this document for you**: set `[issuer] sd_jwt_vct` to a vct under `publish_url` and it is written into the webroot alongside `did.json` (byte-exact, `--check-live`-verified). The default `vct` stays the imsglobal purl, which ships no metadata.
 
+### Advertising the badge over OpenID4VCI (`credential_configurations_supported`)
+
+An OpenID4VCI issuer publishes what it can issue in the `credential_configurations_supported` object of its Credential Issuer Metadata, and a wallet picks one by `credential_configuration_id`. The *content* of the Open Badge entry is Open Badges knowledge — the `vct`, the claim set, which claims are selectively disclosable — so build it rather than hand-copying it from the spec:
+
+```python
+from openbadgeslib.ob3.eudi import badge_credential_configuration
+
+metadata = {                                    # your document, your policy
+    'credential_issuer': 'https://issuer.example',
+    'credential_endpoint': 'https://issuer.example/credential',
+    'nonce_endpoint': 'https://issuer.example/nonce',
+    'authorization_servers': ['https://as.example'],
+    'credential_configurations_supported': {
+        'openbadge_sd_jwt_vc': badge_credential_configuration(
+            display=[{'name': 'Python 101', 'locale': 'en'}]),
+    },
+}
+```
+
+The entry's `vct` is the one `issue_badge_sd_jwt()` actually stamps and its `claims` are derived from the same `badge_type_metadata()` document you serve at that `vct` — the two artifacts cannot drift, which is the failure this prevents (a wallet that rejects the credential, or displays nothing). `credential_signing_alg_values_supported` defaults to `ES256`, the HAIP algorithm for EUDI wallets; `cryptographic_binding_methods_supported` to `jwk`, matching the `holder_jwk=` key binding above. Pure-Python: no `[eudi]` extra needed.
+
+**Out of scope on purpose:** the enclosing `/.well-known/openid-credential-issuer` document (endpoints, authorization servers, per-tenant display — deployment policy, and one document per tenant in a multi-tenant issuer), the Credential Offer, the Credential Response and the nonce store. The protocol endpoints are the application's; this library supplies the format knowledge. Note that OpenID4VCI 1.0 Final carries `claims`/`display` at the top level of the configuration, which is what this emits; the EU reference issuer nests them under `credential_metadata` — nest them yourself if you must match that deployment.
+
 ### Verifying a third-party badge via eIDAS X.509 / EU Trusted Lists
 
 `verify_badge_sd_jwt` is **JWK-pinned** by default (`pubkey_pem=…`) — right when you hold the issuer's key. To verify a badge from an **unknown** issuer whose trust root is the eIDAS X.509 world, pass `x5c_trust_anchors` instead: a received badge whose issuer JWT carries an `x5c` chain is path-validated to those roots and **bound to `iss`** before its key is used (delegated to openvc-core's `verify_credential`; the JWK-pin path cannot do X.509 trust). Needs the `[eudi]` extra.
@@ -372,7 +395,54 @@ verified = verify_badge_sd_jwt(received_badge,
 print('trusted issuer:', verified.issuer)         # bound to the x5c-validated chain
 ```
 
-Exactly one of `pubkey_pem` / `x5c_trust_anchors` is required; the return value is the same `VerifiedSdJwt` either way. The trust-list walk is **fail-closed** (a Trusted List that can't be fetched or whose signature can't be verified contributes zero anchors) and **caller-pinned** (no implicit root); `walk_lotl`'s `select=` filters by qualified-service type. Status is not checked on either path — check it separately if you need it.
+Exactly one of `pubkey_pem` / `x5c_trust_anchors` is required; the return value is the same `VerifiedSdJwt` either way. The trust-list walk is **fail-closed** (a Trusted List that can't be fetched or whose signature can't be verified contributes zero anchors) and **caller-pinned** (no implicit root); `walk_lotl`'s `select=` filters by qualified-service type. Credential revocation is checked on both paths when you pass a resolver — see the next section. (Certificate revocation, CRL/OCSP, is a different thing and is checked by neither layer; see [[Security Model]].)
+
+### Revoking an SD-JWT VC badge (IETF Token Status List)
+
+This track revokes through the **IETF OAuth Token Status List** — the JOSE status format SD-JWT VC uses — *not* the W3C Bitstring Status List of the VC-JWT / Data Integrity tracks. **Two formats, two lists:** they differ in bit order and compression, so a badge issued on both tracks needs two status entries pointing at two lists, not one list read two ways. Decide that before allocating indices; a credential carrying a W3C `credentialStatus` is refused by `issue_badge_sd_jwt` rather than silently mapped onto the wrong wire format.
+
+The list itself — packing, signing, publishing — is `openvc-core`'s (`openvc.status`); openbadgeslib carries the reference into the badge and checks it at verification.
+
+```python
+from openbadgeslib.ob3.eudi import (issue_badge_sd_jwt, verify_badge_sd_jwt,
+                                    status_list_token_resolver)
+from openvc.status.issue import (build_status_list_token,
+                                 build_token_status_reference)
+from openvc.status.token_status_list import new_status_list, set_status
+
+LIST_URI = 'https://issuer.example/status/badges-1.jwt'
+
+# 1. Issue: the badge points at index 7 of that list. The `status` claim is
+#    ALWAYS disclosed — a holder must not be able to withhold it.
+token = issue_badge_sd_jwt(
+    credential, privkey_pem=priv_pem,
+    status=build_token_status_reference(uri=LIST_URI, index=7))
+
+# 2. Publish the list (serve these bytes at LIST_URI):
+bits = new_status_list(131072)                     # all valid
+list_token = build_status_list_token(signing_key=key, uri=LIST_URI,
+                                     status_list=bits)
+
+# 3. Verify with the status check wired in:
+resolve = status_list_token_resolver(pubkey_pem=pub_pem)   # fetch + verify
+result = verify_badge_sd_jwt(token, pubkey_pem=pub_pem,
+                             require_status=True,
+                             resolve_status_list_token=resolve)
+
+# 4. Revoke: flip the bit, re-sign, re-publish. The same badge now fails.
+set_status(bits, 7, 1)                             # 1 = INVALID (revoked)
+```
+
+`resolve_status_list_token` is any `uri -> claims` callable; `status_list_token_resolver` builds the safe default — it fetches over HTTPS (SSRF-guarded, size-capped) and verifies the list token's signature with a key you pin, including the IETF anti-swap check that the token's `sub` equals the URL it came from. Without it a list served at one URL could be replayed at another to un-revoke a badge.
+
+The two knobs are independent, and both fail closed:
+
+| | no resolver | resolver supplied |
+|---|---|---|
+| `require_status=False` (default) | status not checked; badge verifies | status checked; revoked/suspended → `EudiError` |
+| `require_status=True` | badge that *declares* a status → `EudiError` | same as above |
+
+`require_status` is about a status that cannot be **checked**, not about demanding every badge carry one: a badge issued without `status=` verifies under either setting and is simply not revocable. An unreadable list — fetch failure, wrong signing key, expired token, wrong `sub` — always raises rather than being read as "not revoked".
 
 ## Presenting a Data Integrity badge over OpenID4VP (`ldp_vc`)
 
