@@ -12,7 +12,7 @@ These are resolved automatically when you install via pip:
 | Package | Version | Purpose |
 | --- | --- | --- |
 | `pypng` | `>=0.20220715.0` | PNG image manipulation |
-| `PyJWT[crypto]` | `>=2.8` | JWS / JWT-VC signing and verification (pulls in `cryptography`) |
+| `PyJWT[crypto]` | `>=2.13` | JWS / JWT-VC signing and verification (pulls in `cryptography`; security floor) |
 | `cryptography` | `>=42` | All key generation, PEM handling and signing (RSA, ECC, Ed25519) |
 | `defusedxml` | `>=0.7` | Hardened XML parsing of untrusted SVG badges |
 
@@ -97,10 +97,11 @@ conda activate openbadgeslib
 
 ## Console scripts
 
-After installation, five command-line tools are available in the active environment's `bin/` directory (`Scripts/` on Windows):
+After installation, six command-line entry points are available in the active environment's `bin/` directory (`Scripts/` on Windows) — the unified `openbadges <command>` front-end plus five `openbadges-<command>` aliases:
 
 | Command | What it does |
 | --- | --- |
+| `openbadges` | Unified front-end: `openbadges init\|keygen\|sign\|verify\|publish\|status …` (same flags as the aliases). |
 | `openbadges-init` | First command to run. Creates a sample `config.ini` and the directory structure (`keys/`, `images/`, `log/`, `status/`). |
 | `openbadges-keygenerator` | Generates an RSA, ECC, or Ed25519 key pair for a badge section defined in `config.ini`. |
 | `openbadges-signer` | Signs a badge image (SVG or PNG) for a given recipient email address. |
