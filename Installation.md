@@ -13,7 +13,7 @@ These are resolved automatically when you install via pip:
 | --- | --- | --- |
 | `pypng` | `>=0.20220715.0` | PNG image manipulation |
 | `PyJWT[crypto]` | `>=2.13` | JWS / JWT-VC signing and verification (pulls in `cryptography`; security floor) |
-| `cryptography` | `>=42` | All key generation, PEM handling and signing (RSA, ECC, Ed25519) |
+| `cryptography` | `>=45` | All key generation, PEM handling and signing (RSA, ECC, Ed25519) |
 | `defusedxml` | `>=0.7` | Hardened XML parsing of untrusted SVG badges |
 
 ## Install from PyPI
@@ -71,6 +71,17 @@ verifying Open Badges as IETF SD-JWT VCs — the format the EU Digital Identity
 Wallet converges on — including eIDAS X.509 / EU Trusted List issuer trust for
 received badges. Without it, the SD-JWT VC helpers report the missing extra with
 an install hint.
+
+```sh
+pip install "openbadgeslib[oid4vci]"
+```
+
+The `[oid4vci]` extra adds **OpenID for Verifiable Credential Issuance** (the
+pre-authorized code flow). This library does not run the HTTP endpoints; it
+builds offers, verifies the wallet's key proof (via
+[`openvc-core`](https://pypi.org/project/openvc-core/)) and issues the
+credential. Without it, `handle_credential_request` reports the missing extra
+with an install hint. See [[Issuing to Wallets with OID4VCI]].
 
 ## Development install
 
