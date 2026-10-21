@@ -215,7 +215,10 @@ the pinned contexts (VC Data Integrity §2.4.1 context validation, since
 published contexts), a `@context` below the top level other than an
 embedded endorsement credential's own, more than 64 embedded credentials,
 more than 8 levels of them or more than 256 KiB of their JSON in all, a
-member re-keyed to its IRI, a value its term cannot carry (e.g. an untyped
+node whose `type` repeats an entry or lists more than 8, a document with more
+than 1,600 typed objects, 2,000 type entries or 8,000 objects (an embedded
+endorsement counting once more for each credential that holds it; see
+Security-Model), a member re-keyed to its IRI, a value its term cannot carry (e.g. an untyped
 `validUntil`, which compaction keeps under the full IRI rather than the term
 the policy reads), a member the policy reads spelled by its IRI because its
 context is not bundled (a VC 1.1 badge's `expirationDate`, re-compacted onto
@@ -237,8 +240,17 @@ from the network** — canonicalization uses the contexts bundled with the
 library (see [[Security Model]]); `extra_contexts` extends that allowlist per
 call. `ecdsa-sd-2023` (selective disclosure) is verified by delegating to
 `openvc-core` (the `[ldp-sd]` extra), which runs its own context validation;
-an openvc-core older than 1.33.2 is refused. A cryptosuite the library supports
-neither natively nor by delegation (e.g. `ecdsa-rdfc-2019`) fails closed naming
+an openvc-core older than 1.33.2 is refused. A presentation of more than 1,600
+statements (`openbadgeslib.ob3.ldp.MAX_DELEGATED_QUADS`; real ones hold tens to
+a few hundred, a credential with 100 alignments and 100 pieces of evidence
+1,428) is refused before openvc-core sees it, because what it spends grows with
+the square of that number (a CLR is not one of them: its context is not one the
+delegate is given, so an `ecdsa-sd-2023` CLR is not verifiable here at all). So
+is one openvc-core cannot canonicalize (a Unicode line separator, U+0085, VT, FF,
+FS, GS or RS in a literal, a `>` in an IRI: its N-Quads parser breaks the line
+there). A `proof` array is accepted when exactly one entry is a supported
+`DataIntegrityProof`; the other entries are ignored, for both cryptosuites. A
+cryptosuite the library supports neither natively nor by delegation (e.g. `ecdsa-rdfc-2019`) fails closed naming
 the supported ones. An `ecdsa-sd-2023` presentation that omits `validFrom`,
 `validUntil` or `credentialStatus` is rejected: a holder must not be able to
 hide a future start, expiry or revocation. So is one whose disclosed
